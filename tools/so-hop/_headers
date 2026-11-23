@@ -1,0 +1,19 @@
+# Cloudflare Pages / Netlify: cấu hình bộ nhớ đệm
+/sw.js
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Content-Type: application/manifest+json
+  Cache-Control: no-cache
+/models/*
+  Cache-Control: public, max-age=31536000, immutable
+/lib/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=31536000, immutable
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Permissions-Policy: microphone=(self), display-capture=(self), screen-wake-lock=(self)

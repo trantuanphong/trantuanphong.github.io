@@ -1,0 +1,20 @@
+# Apache / cPanel / hosting chia sẻ: kiểu file và bộ nhớ đệm cho Sổ Họp
+AddType application/manifest+json .webmanifest
+AddType application/wasm .wasm
+AddType application/octet-stream .onnx .0 .1 .2
+<IfModule mod_headers.c>
+  <FilesMatch "^(sw\.js|index\.html|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <FilesMatch "\.(wasm|onnx|0|1|2)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  Header set Permissions-Policy "microphone=(self), display-capture=(self), screen-wake-lock=(self)"
+  Header set X-Content-Type-Options "nosniff"
+</IfModule>
+# Bắt buộc HTTPS (micro, chia sẻ màn hình và PWA chỉ chạy trên https)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>

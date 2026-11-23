@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sổ Họp — Ghi chú cuộc họp</title>
+<meta name="description" content="Sổ Họp ghi chép và lập biên bản cuộc họp bằng AI chạy ngay trên thiết bị của bạn. Tiếng Việt và tiếng Anh, không gửi âm thanh đi đâu.">
+<meta name="theme-color" content="#0b5d63">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sổ Họp">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+/*
+VOICE   công cụ làm việc, điềm tĩnh, rõ ràng
+IDEA    cuốn sổ họp: trang giấy kẻ dòng, chấm đỏ đang ghi
+PICTURE bản ghi trực tiếp là trung tâm; vạch mức âm thanh từng kênh
+COLOUR  trắng / mực đen; xanh mòng két #0b5d63 chủ đạo; đỏ ghi #d63a2f
+TYPE    chữ hệ thống (chạy offline), số dạng tabular
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1416);--panel:light-dark(#f3f6f6,#162024);--ink:light-dark(#15191b,#e8eded);
+  --muted:light-dark(#5a676b,#9aabaf);--line:light-dark(#dce3e4,#27343a);--accent:light-dark(#0b5d63,#4fb3ba);
+  --accent-ink:light-dark(#ffffff,#071315);--me:light-dark(#2f5f9f,#8db4ec);--rec:#d63a2f;
+  --ok:light-dark(#1d7a46,#5fd08f);--warn:light-dark(#9a6200,#f0b44c);--bad:light-dark(#b3261e,#ff8a80);--note:light-dark(#fff6e0,#33290f)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:12px;padding:12px max(3vw,14px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}.brand img{width:34px;height:34px;border-radius:8px}
+.brand b{font-size:20px;letter-spacing:-.01em}.brand small{display:block;font-size:12px;color:var(--muted);line-height:1.2}
+#status{margin-left:auto;font-size:13px;color:var(--muted);text-align:right;flex:1 1 260px}
+#status b{color:var(--ink)}
+.hbtn{min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px}
+.wrap{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);min-height:calc(100vh - 62px)}
+aside{border-right:1px solid var(--line);padding:18px max(2vw,14px);display:flex;flex-direction:column;gap:18px;background:var(--panel)}
+main{padding:18px max(3vw,14px);display:flex;flex-direction:column;gap:12px}
+h2{font-size:15px;margin:0 0 8px;color:var(--muted);font-weight:600}
+label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;font-size:16px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
+.seg label{position:relative;text-align:center;padding:8px 4px;font-size:14px;cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:center}
+.seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.seg label:has(input:checked){background:var(--accent);color:var(--accent-ink)}
+.seg label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-3px}
+.big{width:100%;min-height:52px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-size:17px;font-weight:650;cursor:pointer;margin-top:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2;padding:8px}
+.big small{font-weight:400;font-size:12.5px;opacity:.85}
+.big.alt{background:var(--bg);color:var(--accent);border:2px solid var(--accent)}
+.big.stop{background:var(--rec);color:#fff}
+.big:disabled{opacity:.45;cursor:not-allowed}
+.opt{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:8px;color:var(--muted)}.opt input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.btn{min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{color:var(--bad)}
+.btn:focus-visible,.big:focus-visible,.hbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.file{display:block;text-align:center;padding:12px;border:1px dashed var(--line);border-radius:10px;cursor:pointer;font-size:14px;color:var(--muted);background:var(--bg)}
+.file input{display:none}
+.card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px}
+.checks{list-style:none;margin:0;padding:0;font-size:14px}
+.checks li{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:4px 0}
+.checks .i{font-weight:700}.checks .ok{color:var(--ok)}.checks .warn{color:var(--warn)}.checks .bad{color:var(--bad)}
+.checks small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35}
+.verdict{margin:10px 0 0;padding:10px 12px;border-radius:8px;background:var(--panel);font-size:14px}
+.progress{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}.progress i{display:block;height:100%;width:0;background:var(--accent)}
+.meters{display:grid;gap:6px;font-size:13px;color:var(--muted)}
+.meter{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s}
+.hist{display:flex;flex-direction:column;gap:2px;max-height:40vh;overflow:auto}
+.hi{display:grid;grid-template-columns:1fr auto;gap:4px;padding:8px 10px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.hi:hover,.hi.sel{background:var(--bg);border-color:var(--line)}.hi small{color:var(--muted);font-size:12px;display:block}
+.hi button{border:0;background:none;color:var(--muted);cursor:pointer;font-size:13px;min-height:32px}
+.top{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline}
+.top h2{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0;color:var(--ink);font-weight:650;text-wrap:balance;flex:1 1 280px}
+.clock{font-variant-numeric:tabular-nums;font-size:15px;color:var(--muted)}
+.rec-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--rec);margin-right:6px;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.rec-dot{animation:none}}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px;align-items:center}
+.tabs .t{border:0;background:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:15px;color:var(--muted);min-height:40px}
+.tabs .t.on{background:var(--panel);color:var(--ink);font-weight:600}.tabs .sp{flex:1}
+#view{flex:1}
+.line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.line .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;padding-top:2px}
+.line .who{font-weight:650;color:var(--accent);margin-right:6px}.line.me .who{color:var(--me)}
+.line .tx{outline:none;border-radius:4px}.line .tx:focus{background:var(--panel)}
+.line .lg{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:6px}
+.empty{color:var(--muted);padding:20px 0;max-width:64ch}.empty li{margin:6px 0}
+.note{padding:10px 12px;border-radius:8px;background:var(--note);font-size:14px;color:var(--ink)}
+.md{max-width:80ch}.md h1{font-size:24px;line-height:1.2}.md h2{font-size:18px;color:var(--ink);margin:22px 0 8px}
+.md table{border-collapse:collapse;width:100%;font-size:14px}.md td{border:1px solid var(--line);padding:6px 8px;vertical-align:top}
+.md tr:first-child td{font-weight:600;background:var(--panel)}.md code{font-size:12px;color:var(--muted)}
+.scroll{overflow-x:auto}
+dialog{border:1px solid var(--line);border-radius:14px;padding:0;max-width:min(680px,94vw);width:100%;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgb(0 0 0/.45)}
+dialog .hd{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--line)}dialog .hd h3{margin:0;font-size:18px;flex:1}
+dialog .bd{padding:14px 18px 18px;max-height:75vh;overflow:auto;font-size:15px}
+dialog .bd h4{margin:16px 0 6px;font-size:15px}dialog ol{padding-left:20px;margin:6px 0}dialog li{margin:4px 0}
+table.data{width:100%;border-collapse:collapse;font-size:14px}table.data td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.data td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+code.path{font-size:12.5px;overflow-wrap:anywhere;background:var(--panel);padding:2px 4px;border-radius:4px}
+#toast{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;z-index:9}
+#toast.on{opacity:1}
+[hidden]{display:none!important}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line)}#status{text-align:left;flex-basis:100%;order:3}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Sổ Họp</b><small>Ghi chú cuộc họp bằng AI trên máy</small></div></div>
+  <div id="status">Đang khởi động…</div>
+  <button class="hbtn" id="installBtn">Cài ứng dụng</button>
+  <button class="hbtn" id="dataBtn">Dữ liệu</button>
+</header>
+<div class="wrap">
+  <aside>
+    <section id="prep" class="card" hidden>
+      <h2>Chuẩn bị lần đầu</h2>
+      <ul class="checks" id="checks"><li><span class="i">…</span><span>Đang kiểm tra thiết bị…</span></li></ul>
+      <div class="verdict" id="verdict" hidden></div>
+      <button class="big" id="dlBtn" hidden>Tải mô hình</button>
+      <div class="progress" id="dlProg" hidden><i></i></div>
+      <p class="opt" id="dlWhere" style="display:block;font-size:12.5px" hidden></p>
+    </section>
+    <section id="recCard">
+      <h2>Ghi cuộc họp</h2>
+      <label class="f" for="title">Tiêu đề</label>
+      <input id="title" type="text" placeholder="Ví dụ: Họp sprint tuần 48" autocomplete="off">
+      <label class="f">Ngôn ngữ</label>
+      <div class="seg" role="radiogroup" aria-label="Ngôn ngữ">
+        <label><input type="radio" name="lang" value="vi" checked>Tiếng Việt</label>
+        <label><input type="radio" name="lang" value="en">English</label>
+        <label><input type="radio" name="lang" value="auto">Việt + Anh</label>
+      </div>
+      <div id="startBox">
+        <button id="shareBtn" class="big" disabled>Chia sẻ trang họp<small>Meet, Teams, Zoom… trên máy tính</small></button>
+        <label class="opt"><input id="withMic" type="checkbox" checked> Kèm giọng tôi qua micro</label>
+        <button id="directBtn" class="big alt" disabled>Ghi âm trực tiếp<small>Họp tại phòng, dùng micro của thiết bị</small></button>
+        <label class="opt"><input id="keepAudio" type="checkbox"> Lưu bản ghi âm (khoảng 15 MB/giờ)</label>
+      </div>
+      <div id="recBox" hidden>
+        <button id="stopBtn" class="big stop">Dừng &amp; tạo biên bản</button>
+        <div class="meters" id="meters" style="margin-top:12px"></div>
+        <p class="opt" id="recHint" style="display:block;font-size:13px"></p>
+      </div>
+      <p class="opt" id="orTxt" style="margin:12px 0 6px">hoặc</p>
+      <label class="file" id="fileLbl"><input id="fileIn" type="file" accept="audio/*,video/*">Nhập file ghi âm / ghi hình có sẵn</label>
+    </section>
+    <section>
+      <h2>Lịch sử trên thiết bị này</h2>
+      <div class="hist" id="hist"></div>
+    </section>
+  </aside>
+  <main>
+    <div class="top"><h2 id="sTitle">Sổ Họp</h2><span class="clock" id="clock"></span></div>
+    <div class="tabs">
+      <button class="t on" data-v="tr">Transcript</button>
+      <button class="t" data-v="notes">Biên bản</button>
+      <span class="sp"></span>
+      <button class="btn" id="regen" hidden>Tạo lại biên bản</button>
+      <button class="btn" id="copyBtn" hidden>Sao chép</button>
+      <button class="btn" id="dlMd" hidden>Tải .md</button>
+      <button class="btn" id="dlTxt" hidden>Tải .txt</button>
+      <button class="btn" id="dlAudio" hidden>Tải ghi âm</button>
+      <button class="btn" id="aiBtn" hidden>Viết lại bằng AI</button>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<dialog id="dlgInstall">
+  <div class="hd"><h3>Cài Sổ Họp vào màn hình chính</h3><button class="btn" data-close>Đóng</button></div>
+  <div class="bd">
+    <p id="installNow" hidden><button class="btn primary" id="installPrompt">Cài ngay</button></p>
+    <h4>iPhone / iPad (Safari)</h4>
+    <ol>
+      <li>Mở trang Sổ Họp bằng <b>Safari</b>.</li>
+      <li>Bấm nút <b>Chia sẻ</b> (hình vuông có mũi tên hướng lên) ở thanh dưới hoặc thanh trên.</li>
+      <li>Kéo xuống, chọn <b>Thêm vào MH chính</b> (Add to Home Screen). Nếu không thấy, bấm <b>Sửa tác vụ</b> để thêm.</li>
+      <li>Giữ tên “Sổ Họp” → bấm <b>Thêm</b>. Biểu tượng xuất hiện trên màn hình chính.</li>
+    </ol>
+    <h4>Android (Chrome)</h4>
+    <ol>
+      <li>Mở trang Sổ Họp bằng <b>Chrome</b>.</li>
+      <li>Bấm nút <b>Cài ứng dụng</b> trên trang, hoặc menu <b>⋮</b> → <b>Cài đặt ứng dụng</b> / <b>Thêm vào màn hình chính</b>.</li>
+      <li>Bấm <b>Cài đặt</b>. Sổ Họp xuất hiện cùng các ứng dụng khác.</li>
+    </ol>
+    <h4>Máy tính (Chrome / Edge)</h4>
+    <ol>
+      <li>Bấm biểu tượng <b>Cài đặt</b> ở cuối thanh địa chỉ (màn hình có mũi tên), hoặc nút <b>Cài ứng dụng</b> trên trang.</li>
+      <li>Sổ Họp mở trong cửa sổ riêng và có trong menu Start / Launchpad.</li>
+    </ol>
+    <p class="note">Trên điện thoại và máy tính bảng, trình duyệt không cho phép chia sẻ âm thanh của ứng dụng khác. Sổ Họp chỉ dùng được <b>Ghi âm trực tiếp</b> và <b>Nhập file</b>. Muốn ghi cuộc họp online, hãy dùng máy tính.</p>
+    <p class="opt" style="display:block">Sau khi cài và tải mô hình, Sổ Họp vẫn chạy được khi không có mạng.</p>
+  </div>
+</dialog>
+
+<dialog id="dlgData">
+  <div class="hd"><h3>Dữ liệu trên thiết bị này</h3><button class="btn" data-close>Đóng</button></div>
+  <div class="bd" id="dataBody">Đang tính…</div>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="lib/segmenter.js"></script>
+<script src="lib/notes.js"></script>
+<script src="lib/app.js"></script>
+</body>
+</html>

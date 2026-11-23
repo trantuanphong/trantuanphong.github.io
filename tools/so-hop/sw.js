@@ -1,7 +1,7 @@
 // Service worker của Sổ Họp: lưu giao diện ứng dụng để mở được khi không có mạng.
 // Mô hình AI và bộ chạy WASM KHÔNG đi qua đây — ứng dụng tự quản lý trong Cache Storage "sohop-models-v1"
 // (người dùng xem/xoá được trong mục Dữ liệu).
-const VERSION = "4.0.0-e724359c";
+const VERSION = "4.1.0-9c267313";
 const APP_CACHE = "sohop-app-" + VERSION;
 const SHELL = ["./","index.html","manifest.webmanifest","lib/app.js","lib/notes.js","lib/segmenter.js","lib/pcm-worklet.js","lib/engine-worker.js","lib/bench-worker.js","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","icons/apple-touch-icon.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

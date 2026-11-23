@@ -1,6 +1,6 @@
 // Sổ Họp — ghi chú cuộc họp, chạy 100% trong trình duyệt (PWA). Không server, không gửi âm thanh đi đâu.
 {
-const APP_VERSION = "4.0.0";
+const APP_VERSION = "4.1.0";
 const MODEL_CACHE = "sohop-models-v1";      // Cache Storage: runtime WASM + mô hình (người dùng xoá được trong mục Dữ liệu)
 const DB_NAME = "sohop";                     // IndexedDB: lịch sử phiên + bản ghi âm
 const RUNTIME_URL = "lib/ort-wasm-simd-threaded.wasm";
@@ -68,12 +68,13 @@ const Store = {
     delete this.meta[l];
   },
   async cacheSizes() {
-    const out = { vi: 0, en: 0, runtime: 0, app: 0 };
+    const out = { vi: 0, en: 0, runtime: 0, app: 0, llm: 0 };
     for (const name of await caches.keys()) {
       const c = await caches.open(name);
       for (const req of await c.keys()) {
         const size = (await (await c.match(req)).blob()).size, p = new URL(req.url).pathname;
-        if (name !== MODEL_CACHE) out.app += size;
+        if (name === "transformers-cache") out.llm += size;
+        else if (name !== MODEL_CACHE) out.app += size;
         else if (p.includes("/models/vi/")) out.vi += size; else if (p.includes("/models/en/")) out.en += size; else out.runtime += size;
       }
     }
@@ -308,14 +309,8 @@ async function startRecording(mode) {
   S = newSession(mode === "share" ? `Chia sẻ ${what}${streams.me ? " + micro" : ""}` : "Ghi âm trực tiếp", speakers);
   const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination);
   const mix = ctx.createMediaStreamDestination();
-  rec = { ctx, streams, seg: {}, level: {}, t0: performance.now(), session: S, mr: null, idx: 0, audioWrites: [] };
-  for (const [ch, stream] of Object.entries(streams)) {
-    rec.seg[ch] = new window.MSSegmenter(); rec.level[ch] = 0;
-    const node = new AudioWorkletNode(ctx, "pcm-capture");
-    node.port.onmessage = (e) => onChunk(ch, e.data);
-    const src = ctx.createMediaStreamSource(stream); src.connect(node); src.connect(mix); node.connect(sink);
-    stream.getTracks().forEach((t) => t.addEventListener("ended", () => { if (rec && rec.session === S && t.kind === "audio") stopRecording(); }));
-  }
+  rec = { ctx, streams: {}, seg: {}, level: {}, t0: performance.now(), session: S, mr: null, idx: 0, audioWrites: [], sink, mix, mode, micOn: !!streams.me };
+  for (const [ch, stream] of Object.entries(streams)) attachSource(ch, stream);
   if ($("#keepAudio").checked && window.MediaRecorder) {
     const mime = ["audio/webm;codecs=opus", "audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm"].find((m) => MediaRecorder.isTypeSupported(m));
     if (mime) {
@@ -327,6 +322,46 @@ async function startRecording(mode) {
   }
   keepAwake();
   view = "tr"; setRecordingUI(true); renderAll(); DB.put(S).then(renderHistory);
+}
+
+// Gắn một nguồn âm thanh vào phiên đang ghi (dùng cả khi bật micro giữa chừng)
+function attachSource(ch, stream) {
+  const r = rec; r.streams[ch] = stream;
+  r.seg[ch] = r.seg[ch] || new window.MSSegmenter(); r.level[ch] = 0;
+  if (ch === "me" && r.mode === "share") {
+    // micro bắt đầu muộn hơn: đồng bộ mốc thời gian của segmenter với đồng hồ phiên
+    const lag = Math.round(((performance.now() - r.t0) / 1000) * 16000) - r.seg[ch].consumed;
+    if (lag > 0) r.seg[ch].consumed += Math.floor(lag / 480) * 480;
+  }
+  const node = new AudioWorkletNode(r.ctx, "pcm-capture");
+  node.port.onmessage = (e) => onChunk(ch, e.data);
+  const src = r.ctx.createMediaStreamSource(stream); src.connect(node); src.connect(r.mix); node.connect(r.sink);
+  stream.getTracks().forEach((t) => t.addEventListener("ended", () => { if (rec === r && ch === "others" && t.kind === "audio") stopRecording(); }));
+}
+
+// Tắt / bật micro của tôi trong lúc ghi (Ghi âm trực tiếp: tạm dừng / tiếp tục)
+async function toggleMic() {
+  if (!rec) return;
+  const r = rec;
+  if (!r.streams.me) { // chưa có micro (lúc bắt đầu không chọn "Kèm giọng tôi") → xin quyền và gắn vào
+    try { attachSource("me", await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })); }
+    catch (e) { return toast(e.name === "NotAllowedError" ? "Chưa được phép dùng micro." : e.message); }
+    r.micOn = true;
+  } else {
+    r.micOn = !r.micOn;
+    r.streams.me.getAudioTracks().forEach((t) => (t.enabled = r.micOn));
+    if (!r.micOn) for (const seg of r.seg.me.flush()) transcribe(r.session, "me", seg); // xử lý nốt câu đang nói dở
+  }
+  (r.session.micLog = r.session.micLog || []).push({ t: +((performance.now() - r.t0) / 1000).toFixed(1), on: r.micOn });
+  renderRecControls();
+  toast(r.mode === "direct" ? (r.micOn ? "Tiếp tục ghi." : "Đã tạm dừng ghi.") : (r.micOn ? "Đã bật micro của bạn." : "Đã tắt micro của bạn — chỉ ghi âm thanh cuộc họp."));
+}
+function renderRecControls() {
+  if (!rec) return;
+  const b = $("#micBtn"), direct = rec.mode === "direct", has = !!rec.streams.me;
+  b.textContent = direct ? (rec.micOn ? "Tạm dừng ghi" : "Tiếp tục ghi") : !has ? "Bật micro của tôi" : rec.micOn ? "Tắt micro của tôi" : "Bật micro của tôi";
+  b.classList.toggle("muted", has && !rec.micOn);
+  $("#meters").innerHTML = Object.keys(rec.streams).map((ch) => `<div class="meter"><span>${esc(S && rec.session === S ? S.speakers[ch] : ch)}${ch === "me" && !rec.micOn ? " · tắt" : ""}</span><div class="bar"><i id="lv-${ch}"></i></div></div>`).join("");
 }
 
 function onChunk(ch, f32) {
@@ -390,9 +425,9 @@ function setRecordingUI(on) {
   $("#startBox").hidden = on; $("#recBox").hidden = !on; $("#fileLbl").hidden = on; $("#orTxt").hidden = on;
   for (const el of document.querySelectorAll("#recCard input")) el.disabled = on;
   if (on) {
-    $("#meters").innerHTML = Object.keys(rec.streams).map((ch) => `<div class="meter"><span>${esc(S.speakers[ch])}</span><div class="bar"><i id="lv-${ch}"></i></div></div>`).join("");
+    renderRecControls();
     $("#recHint").textContent = isMobile ? "Giữ màn hình mở và không chuyển sang ứng dụng khác: điện thoại sẽ dừng thu âm khi Sổ Họp chạy nền."
-      : "Có thể thu nhỏ cửa sổ này, nhưng đừng đóng. Dùng tai nghe để micro không thu lại tiếng loa.";
+      : "Có thể thu nhỏ cửa sổ này, nhưng đừng đóng. Dùng tai nghe để micro không thu lại tiếng loa. Tắt micro ở đây không tắt micro trong Meet/Zoom.";
   } else setRecButtons(true);
 }
 setInterval(() => {
@@ -495,32 +530,163 @@ $("#dlAudio").onclick = async () => {
 $("#copyBtn").onclick = async () => { try { await navigator.clipboard.writeText(view === "notes" ? S.notes : transcriptText()); toast("Đã sao chép."); } catch { toast("Trình duyệt không cho sao chép."); } };
 $("#regen").onclick = () => { S.notes = window.MSNotes.build(S.title, S.segments); DB.put(S); renderAll(); toast("Đã tạo lại biên bản."); };
 
-// tuỳ chọn thử nghiệm: LLM tí hon chạy trong trình duyệt (cần mạng lần đầu + WebGPU)
-$("#aiBtn").onclick = async () => {
-  const btn = $("#aiBtn"); btn.disabled = true;
-  try {
-    if (!navigator.gpu) throw new Error("Thiết bị/trình duyệt chưa hỗ trợ WebGPU.");
-    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3");
-    const files = {};
-    const gen = await T.pipeline("text-generation", "onnx-community/Qwen3-0.6B-ONNX", { dtype: "q4f16", device: "webgpu",
-      progress_callback: (p) => { if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total]; const [l, t] = Object.values(files).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]); updateStatus(`Đang tải Qwen3-0.6B (một lần): ${MB(l)} / ${MB(t)}`); } } });
-    let tr = transcriptText(); if (tr.length > 6000) tr = tr.slice(0, 3000) + "\n…\n" + tr.slice(-3000);
-    let out = "";
-    const streamer = new T.TextStreamer(gen.tokenizer, { skip_prompt: true, skip_special_tokens: true, callback_function: (t) => { out += t; $("#view").innerHTML = `<div class="md">${md(out.replace(/<think>[\s\S]*?(<\/think>|$)/, ""))}</div>`; } });
-    updateStatus("Đang viết biên bản bằng AI…");
-    await gen([{ role: "system", content: "Bạn là thư ký cuộc họp. Viết tiếng Việt, ngắn gọn, chỉ dựa trên nội dung được cung cấp, không bịa thêm." },
-               { role: "user", content: `Viết BIÊN BẢN dạng Markdown gồm: ## Tóm tắt, ## Quyết định, ## Việc cần làm (bảng | Việc | Người phụ trách | Hạn |), ## Câu hỏi còn mở.\n\nGợi ý:\n${S.notes.slice(0, 2500)}\n\nTranscript:\n${tr}\n/no_think` }],
-              { max_new_tokens: 700, do_sample: false, streamer });
-    S.notesAi = `# Biên bản (AI, Qwen3-0.6B chạy trên thiết bị)\n\n${out.replace(/<think>[\s\S]*?<\/think>/, "").trim()}\n`;
-    await DB.put(S); renderAll();
-  } catch (e) { toast("Không dùng được AI: " + e.message, 7000); renderAll(); }
-  finally { btn.disabled = false; updateStatus(); }
+// ======================================================================= Viết lại biên bản bằng AI: trên máy / trực tuyến / mở ChatGPT
+const AI_PROVIDERS = {
+  openai:     { name: "OpenAI", base: "https://api.openai.com/v1", models: ["chat-latest", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"], key: "https://platform.openai.com/api-keys" },
+  gemini:     { name: "Google Gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", models: ["gemini-3.8-flash", "gemini-3.6-flash"], key: "https://aistudio.google.com/apikey" },
+  anthropic:  { name: "Anthropic Claude", base: "https://api.anthropic.com/v1", models: ["claude-haiku-5-5", "claude-sonnet-5-5"], key: "https://console.anthropic.com/settings/keys" },
+  openrouter: { name: "OpenRouter", base: "https://openrouter.ai/api/v1", models: ["~openai/gpt-mini-latest", "openrouter/auto"], key: "https://openrouter.ai/keys" },
+  custom:     { name: "Tương thích OpenAI", base: "", models: [], key: "" },
 };
+const LS = { get: (k, d = "") => { try { return localStorage.getItem("sohop." + k) ?? d; } catch { return d; } },
+             set: (k, v) => { try { v === null ? localStorage.removeItem("sohop." + k) : localStorage.setItem("sohop." + k, v); } catch {} } };
+
+function aiPrompt(maxChars) {
+  const d = new Date(S.startedAt);
+  let tr = S.segments.map((x) => `[${fmtLong(x.start)}] ${x.speaker}: ${x.text}`).join("\n");
+  let cut = "";
+  if (maxChars && tr.length > maxChars) { tr = tr.slice(0, maxChars / 2) + "\n[…lược bớt phần giữa…]\n" + tr.slice(-maxChars / 2); cut = " (đã lược bớt phần giữa)"; }
+  const speakers = [...new Set(S.segments.map((x) => x.speaker))].join(", ");
+  return {
+    system: "Bạn là thư ký cuộc họp chuyên nghiệp, viết biên bản bằng tiếng Việt, rõ ràng, súc tích, chỉ dựa trên nội dung được cung cấp và không bịa thêm.",
+    user: `Hãy viết BIÊN BẢN CUỘC HỌP từ transcript dưới đây.
+
+Thông tin:
+- Tiêu đề: ${S.title}
+- Thời gian: ${d.toLocaleString("vi-VN")}, thời lượng khoảng ${Math.max(1, Math.round((S.duration || S.segments.at(-1)?.end || 0) / 60))} phút
+- Nguồn: ${S.source}. Nhãn người nói: ${speakers} ("Tôi" là người ghi biên bản, "Người khác" là âm thanh từ phía các thành viên khác; có thể gồm nhiều người)
+
+Lưu ý: transcript do máy nhận dạng giọng nói tự động tạo ra nên có thể sai chính tả, thiếu dấu câu, viết thường tên riêng, phiên âm sai thuật ngữ tiếng Anh. Hãy hiểu theo ngữ cảnh và sửa các lỗi hiển nhiên; chỗ nào không chắc thì ghi "(chưa rõ)".
+
+Yêu cầu định dạng Markdown:
+# Biên bản: <tiêu đề>
+## Tóm tắt (3–5 câu)
+## Nội dung chính (nhóm theo chủ đề, gạch đầu dòng)
+## Quyết định
+## Việc cần làm (bảng: | Việc | Người phụ trách | Hạn |; thiếu thông tin ghi "Chưa rõ")
+## Câu hỏi / vấn đề còn mở
+Mục nào không có thông tin thì ghi "Không có".
+
+Transcript${cut}:
+${tr}`,
+  };
+}
+const stripThink = (t) => t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
+async function saveAi(text, how) {
+  S.notesAi = `${stripThink(text)}\n\n---\n_Viết lại bằng AI: ${how} · ${new Date().toLocaleString("vi-VN")}. Nên rà soát lại._\n`;
+  await DB.put(S); view = "notes"; renderAll(); $("#dlgAi").close(); toast("Đã lưu biên bản AI vào phiên này.");
+}
+const streamView = (t) => { $("#view").innerHTML = `<div class="md">${md(stripThink(t))}</div>`; };
+
+// --- 1) Trên máy: Qwen3-0.6B qua Transformers.js (WebGPU; không có thì chạy WASM, chậm hơn)
+async function aiLocal() {
+  const btn = $("#aiLocalGo"); btn.disabled = true;
+  try {
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3");
+    const device = navigator.gpu ? "webgpu" : "wasm", files = {};
+    $("#dlgAi").close(); view = "notes"; renderAll();
+    const gen = await T.pipeline("text-generation", "onnx-community/Qwen3-0.6B-ONNX", { dtype: device === "webgpu" ? "q4f16" : "q4", device,
+      progress_callback: (p) => { if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total]; const [l, t] = Object.values(files).reduce((a, [x, y]) => [a[0] + x, a[1] + y], [0, 0]); updateStatus(`Đang tải Qwen3-0.6B (một lần): ${MB(l)} / ${MB(t)}`); } } });
+    const pr = aiPrompt(6000); let out = "";
+    updateStatus(`Đang viết biên bản bằng AI trên máy (${device === "webgpu" ? "GPU" : "CPU, có thể mất vài phút"})…`);
+    const streamer = new T.TextStreamer(gen.tokenizer, { skip_prompt: true, skip_special_tokens: true, callback_function: (t) => { out += t; streamView(out); } });
+    await gen([{ role: "system", content: pr.system }, { role: "user", content: pr.user + "\n/no_think" }], { max_new_tokens: 900, do_sample: false, streamer });
+    await saveAi(out, `Qwen3-0.6B trên thiết bị (${device})`);
+  } catch (e) { toast("Không chạy được AI trên máy: " + e.message, 8000); renderAll(); }
+  finally { btn.disabled = false; updateStatus(); }
+}
+
+// --- 2) Trực tuyến: gọi thẳng API của nhà cung cấp từ trình duyệt bằng khoá của người dùng (có stream)
+async function readSSE(res, onData) {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line.startsWith("data:")) { const d = line.slice(5).trim(); if (d && d !== "[DONE]") { try { onData(JSON.parse(d)); } catch {} } }
+    }
+  }
+}
+async function aiOnline() {
+  const prov = $("#aiProv").value, P = AI_PROVIDERS[prov];
+  const base = (prov === "custom" ? $("#aiBase").value.trim() : P.base).replace(/\/+$/, "");
+  const model = $("#aiModel").value.trim(), key = $("#aiKey").value.trim();
+  if (!base) return toast("Hãy nhập địa chỉ API.");
+  if (!model) return toast("Hãy nhập tên mô hình.");
+  if (!key && prov !== "custom") return toast("Hãy dán khoá API.");
+  LS.set("aiProv", prov); LS.set("aiModel." + prov, model); if (prov === "custom") LS.set("aiBase", base);
+  LS.set("aiKey." + prov, $("#aiRemember").checked ? key : null);
+  const btn = $("#aiOnlineGo"); btn.disabled = true;
+  const pr = aiPrompt(400000); let out = "";
+  try {
+    updateStatus(`Đang gửi transcript tới ${P.name} (${model})…`);
+    let res;
+    if (prov === "anthropic") {
+      res = await fetch(`${base}/messages`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        body: JSON.stringify({ model, max_tokens: 4096, stream: true, system: pr.system, messages: [{ role: "user", content: pr.user }] }) });
+    } else {
+      const headers = { "content-type": "application/json" }; if (key) headers.authorization = "Bearer " + key;
+      if (prov === "openrouter") { headers["HTTP-Referer"] = location.origin; headers["X-Title"] = "So Hop"; }
+      res = await fetch(`${base}/chat/completions`, { method: "POST", headers,
+        body: JSON.stringify({ model, stream: true, messages: [{ role: "system", content: pr.system }, { role: "user", content: pr.user }] }) });
+    }
+    if (!res.ok) { let m = ""; try { const j = await res.json(); m = j.error?.message || j.error?.type || JSON.stringify(j).slice(0, 200); } catch {} throw new Error(`HTTP ${res.status}${m ? ": " + m : ""}`); }
+    $("#dlgAi").close(); view = "notes"; renderAll();
+    await readSSE(res, (j) => {
+      const t = prov === "anthropic" ? (j.type === "content_block_delta" ? j.delta?.text || "" : "") : j.choices?.[0]?.delta?.content || "";
+      if (t) { out += t; streamView(out); }
+    });
+    if (!out.trim()) throw new Error("Nhà cung cấp không trả về nội dung.");
+    await saveAi(out, `${P.name} · ${model}`);
+  } catch (e) {
+    const cors = e instanceof TypeError ? " (không kết nối được — kiểm tra mạng, địa chỉ API; dịch vụ tự chạy như Ollama cần bật CORS)" : "";
+    toast("Lỗi AI trực tuyến: " + e.message + cors, 9000); renderAll();
+  } finally { btn.disabled = false; updateStatus(); }
+}
+
+// --- 3) Mở ChatGPT / Claude / Gemini với prompt soạn sẵn
+const CHAT_URL = { chatgpt: "https://chatgpt.com/", claude: "https://claude.ai/new", gemini: "https://gemini.google.com/app" };
+async function openChat(kind) {
+  const pr = aiPrompt(0), text = `${pr.system}\n\n${pr.user}`;
+  let copied = false; try { await navigator.clipboard.writeText(text); copied = true; } catch {}
+  const enc = encodeURIComponent(text);
+  let url = CHAT_URL[kind], prefilled = false;
+  if (kind !== "gemini" && enc.length < 7000) { url += `?q=${enc}`; prefilled = true; }
+  if (kind === "chatgpt" && $("#chatTemp").checked) url += (url.includes("?") ? "&" : "?") + "temporary-chat=true";
+  window.open(url, "_blank", "noopener");
+  $("#chatInfo").innerHTML = prefilled ? "Đã mở và điền sẵn prompt. Kiểm tra rồi bấm Gửi." + (copied ? " (Prompt cũng đã được sao chép.)" : "")
+    : copied ? `<b>${kind === "gemini" ? "Gemini không hỗ trợ điền sẵn qua đường link" : `Prompt dài (${Math.ceil(text.length / 1000)} nghìn ký tự), quá giới hạn đường link`}: prompt đã được sao chép.</b> Trong trang vừa mở, bấm vào ô chat → <b>Ctrl+V</b> (điện thoại: giữ → Dán) → Gửi.`
+    : "Trình duyệt không cho sao chép tự động. Bấm “Chỉ sao chép prompt” rồi dán vào trang chat.";
+}
+
+function aiSyncUI() {
+  const mode = document.querySelector("input[name=aiMode]:checked").value;
+  for (const sec of document.querySelectorAll("#dlgAi [data-ai]")) sec.hidden = sec.dataset.ai !== mode;
+  const prov = $("#aiProv").value, P = AI_PROVIDERS[prov];
+  $("#aiBaseRow").hidden = prov !== "custom";
+  $("#aiModels").innerHTML = P.models.map((m) => `<option value="${m}">`).join("");
+  $("#aiModel").value = LS.get("aiModel." + prov, P.models[0] || "");
+  const k = LS.get("aiKey." + prov); $("#aiKey").value = k; $("#aiRemember").checked = !!k;
+  $("#aiKeyHelp").innerHTML = (P.key ? `Lấy khoá tại <a href="${P.key}" target="_blank" rel="noopener">${new URL(P.key).host}</a>. ` : "") +
+    "Khoá chỉ được gửi tới nhà cung cấp bạn chọn, không đi qua máy chủ Sổ Họp. Tên mô hình có thể thay đổi theo thời gian; gõ tên khác nếu báo lỗi.";
+  if (prov === "custom") $("#aiBase").value = LS.get("aiBase");
+  $("#aiLocalInfo").textContent = navigator.gpu ? "Thiết bị có WebGPU: chạy nhanh." : "Thiết bị không có WebGPU: sẽ chạy bằng CPU, chậm (có thể vài phút).";
+}
+$("#aiBtn").onclick = () => { if (!S || !S.segments.length) return toast("Phiên này chưa có lời thoại."); $("#aiProv").value = LS.get("aiProv", "openai"); aiSyncUI(); $("#chatInfo").textContent = ""; $("#aiPaste").value = ""; $("#dlgAi").showModal(); };
+for (const r of document.querySelectorAll("input[name=aiMode]")) r.onchange = aiSyncUI;
+$("#aiProv").onchange = aiSyncUI;
+$("#aiLocalGo").onclick = aiLocal;
+$("#aiOnlineGo").onclick = aiOnline;
+for (const b of document.querySelectorAll("[data-chat]")) b.onclick = () => openChat(b.dataset.chat);
+$("#copyPrompt").onclick = async () => { const pr = aiPrompt(0); try { await navigator.clipboard.writeText(`${pr.system}\n\n${pr.user}`); toast("Đã sao chép prompt."); } catch { toast("Trình duyệt không cho sao chép."); } };
+$("#aiPasteSave").onclick = () => { const t = $("#aiPaste").value.trim(); if (!t) return toast("Chưa có nội dung để lưu."); saveAi(t, "dán từ trang chat AI"); };
 
 // ======================================================================= mục Dữ liệu (xem nơi lưu, dung lượng, xoá)
 async function renderData() {
   const body = $("#dataBody"); body.textContent = "Đang tính…";
-  const c = await Store.cacheSizes().catch(() => ({ vi: 0, en: 0, runtime: 0, app: 0 }));
+  const c = await Store.cacheSizes().catch(() => ({ vi: 0, en: 0, runtime: 0, app: 0, llm: 0 }));
+  const keys = Object.keys(AI_PROVIDERS).filter((p) => LS.get("aiKey." + p));
   const sessions = (await DB.all()) || [], audio = await DB.audioBytes();
   const histBytes = new Blob([JSON.stringify(sessions)]).size;
   let est = {}; try { est = await navigator.storage.estimate(); } catch {}
@@ -531,7 +697,9 @@ async function renderData() {
     ${row("Mô hình tiếng Việt", c.vi, c.vi ? '<button class="btn danger" data-act="del-vi">Xoá</button>' : "chưa tải")}
     ${row("Mô hình tiếng Anh", c.en, c.en ? '<button class="btn danger" data-act="del-en">Xoá</button>' : "chưa tải")}
     ${row("Bộ chạy AI (ONNX Runtime WASM)", c.runtime, c.runtime ? '<button class="btn danger" data-act="del-rt">Xoá</button>' : "")}
+    ${row("AI viết biên bản trên máy (Qwen3-0.6B)", c.llm, c.llm ? '<button class="btn danger" data-act="del-llm">Xoá</button>' : "chưa tải")}
     ${row("Ứng dụng (để chạy khi không có mạng)", c.app, "")}
+    ${keys.length ? `<tr><td>Khoá API đã lưu: ${keys.map((p) => AI_PROVIDERS[p].name).join(", ")}</td><td class="n">—</td><td style="text-align:right"><button class="btn danger" data-act="del-keys">Xoá</button></td></tr>` : ""}
     ${row(`Lịch sử: ${sessions.length} phiên`, histBytes, sessions.length ? '<button class="btn danger" data-act="del-hist">Xoá tất cả</button>' : "")}
     ${row("Bản ghi âm", audio, audio ? '<button class="btn danger" data-act="del-audio">Xoá</button>' : "")}
     </table>
@@ -543,6 +711,8 @@ async function renderData() {
       <ul>
         <li><b>Mô hình, bộ chạy AI</b>: Cache Storage, tên <code class="path">${MODEL_CACHE}</code>. Ứng dụng offline: <code class="path">sohop-app-…</code>.</li>
         <li><b>Lịch sử, bản ghi âm</b>: IndexedDB, tên <code class="path">${DB_NAME}</code>.</li>
+        <li><b>AI viết biên bản trên máy</b> (nếu đã dùng): Cache Storage <code class="path">transformers-cache</code>.</li>
+        <li><b>Khoá API</b> (chỉ khi bạn chọn "Nhớ khoá"): Local Storage của trang, mục <code class="path">sohop.aiKey.*</code>.</li>
       </ul>
       <p>Thư mục vật lý (chỉ để tham khảo, nên xoá bằng nút ở trên hoặc trong cài đặt trình duyệt):</p>
       <ul>
@@ -559,6 +729,8 @@ $("#dataBody").addEventListener("click", async (e) => {
   if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; const t = b.textContent; b.textContent = "Bấm lần nữa để xác nhận"; setTimeout(() => { b.dataset.confirm = ""; b.textContent = t; }, 3500); return; }
   const a = b.dataset.act;
   if (a === "del-vi" || a === "del-en") { const l = a.slice(4); await Store.removeModel(l); await Engine.unload(l); }
+  if (a === "del-llm") { await caches.delete("transformers-cache"); }
+  if (a === "del-keys") { for (const p of Object.keys(AI_PROVIDERS)) LS.set("aiKey." + p, null); }
   if (a === "del-rt") { const c = await caches.open(MODEL_CACHE); await c.delete(RUNTIME_URL); }
   if (a === "del-hist") { await DB.clearAll(); S = null; }
   if (a === "del-audio") { await DB.tx("audio", "readwrite", (st) => st.clear()); }
@@ -587,6 +759,7 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.ser
 $("#shareBtn").onclick = () => startRecording("share");
 $("#directBtn").onclick = () => startRecording("direct");
 $("#stopBtn").onclick = () => stopRecording();
+$("#micBtn").onclick = () => toggleMic();
 $("#fileIn").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importFile(f); };
 for (const b of document.querySelectorAll(".tabs .t")) b.onclick = () => { view = b.dataset.v; renderAll(); };
 for (const r of document.querySelectorAll("input[name=lang]")) r.onchange = () => { try { localStorage.setItem("sohop.lang", lang()); } catch {} prepare(); };
@@ -604,5 +777,5 @@ window.addEventListener("beforeunload", (e) => { if (rec) { e.preventDefault(); 
   updateStatus("Đang khởi động…");
   try { await prepare(); } catch (e) { updateStatus("⚠ " + e.message); console.error(e); }
 })();
-window.SoHop = { Engine, Store, DB, checkDevice, get S() { return S; }, get rec() { return rec; }, startRecording, stopRecording, importFile, transcribe, finishSession, newSession, idle, setS: (s) => { S = s; }, version: APP_VERSION };
+window.SoHop = { toggleMic, Engine, Store, DB, checkDevice, get S() { return S; }, get rec() { return rec; }, startRecording, stopRecording, importFile, transcribe, finishSession, newSession, idle, setS: (s) => { S = s; }, version: APP_VERSION };
 }

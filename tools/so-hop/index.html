@@ -42,7 +42,7 @@ aside{border-right:1px solid var(--line);padding:18px max(2vw,14px);display:flex
 main{padding:18px max(3vw,14px);display:flex;flex-direction:column;gap:12px}
 h2{font-size:15px;margin:0 0 8px;color:var(--muted);font-weight:600}
 label.f{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
-input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;font-size:16px}
+input[type=text],input[type=password]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;font-size:16px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
 .seg label{position:relative;text-align:center;padding:8px 4px;font-size:14px;cursor:pointer;min-height:44px;display:flex;align-items:center;justify-content:center}
 .seg input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
@@ -52,6 +52,7 @@ input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);borde
 .big small{font-weight:400;font-size:12.5px;opacity:.85}
 .big.alt{background:var(--bg);color:var(--accent);border:2px solid var(--accent)}
 .big.stop{background:var(--rec);color:#fff}
+.big.alt.muted{border-color:var(--rec);color:var(--rec)}
 .big:disabled{opacity:.45;cursor:not-allowed}
 .opt{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:8px;color:var(--muted)}.opt input{width:18px;height:18px;accent-color:var(--accent);flex:none}
 .btn{min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);cursor:pointer;font-size:14px}
@@ -143,6 +144,7 @@ code.path{font-size:12.5px;overflow-wrap:anywhere;background:var(--panel);paddin
       </div>
       <div id="recBox" hidden>
         <button id="stopBtn" class="big stop">Dừng &amp; tạo biên bản</button>
+        <button id="micBtn" class="big alt">Tắt micro của tôi</button>
         <div class="meters" id="meters" style="margin-top:12px"></div>
         <p class="opt" id="recHint" style="display:block;font-size:13px"></p>
       </div>
@@ -195,6 +197,59 @@ code.path{font-size:12.5px;overflow-wrap:anywhere;background:var(--panel);paddin
     </ol>
     <p class="note">Trên điện thoại và máy tính bảng, trình duyệt không cho phép chia sẻ âm thanh của ứng dụng khác. Sổ Họp chỉ dùng được <b>Ghi âm trực tiếp</b> và <b>Nhập file</b>. Muốn ghi cuộc họp online, hãy dùng máy tính.</p>
     <p class="opt" style="display:block">Sau khi cài và tải mô hình, Sổ Họp vẫn chạy được khi không có mạng.</p>
+  </div>
+</dialog>
+
+<dialog id="dlgAi">
+  <div class="hd"><h3>Viết lại biên bản bằng AI</h3><button class="btn" data-close>Đóng</button></div>
+  <div class="bd">
+    <div class="seg" role="tablist" style="margin-bottom:14px">
+      <label><input type="radio" name="aiMode" value="local" checked>Trên máy</label>
+      <label><input type="radio" name="aiMode" value="online">Trực tuyến (API)</label>
+      <label><input type="radio" name="aiMode" value="chat">Mở ChatGPT…</label>
+    </div>
+
+    <section data-ai="local">
+      <p><b>Riêng tư tuyệt đối:</b> mô hình Qwen3-0.6B chạy ngay trên thiết bị, nội dung không rời khỏi máy. Lần đầu trình duyệt tải khoảng <b>0,5 GB</b> (lưu lại, xoá được trong mục Dữ liệu).</p>
+      <p class="opt" id="aiLocalInfo" style="display:block"></p>
+      <p class="note">Mô hình rất nhỏ nên biên bản chỉ ở mức khá. Với buổi họp dài, chỉ phần đầu và phần cuối transcript được đưa vào (khoảng 6.000 ký tự).</p>
+      <button class="btn primary" id="aiLocalGo">Viết biên bản trên máy</button>
+    </section>
+
+    <section data-ai="online" hidden>
+      <p>Gửi transcript tới nhà cung cấp AI bằng <b>khoá API của bạn</b>. Chất lượng tốt nhất, đọc được toàn bộ buổi họp dài. <b>Nội dung cuộc họp sẽ được gửi tới nhà cung cấp đó.</b></p>
+      <label class="f" for="aiProv">Nhà cung cấp</label>
+      <select id="aiProv" style="width:100%;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)">
+        <option value="openai">OpenAI (ChatGPT API)</option>
+        <option value="gemini">Google Gemini</option>
+        <option value="anthropic">Anthropic Claude</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="custom">Tương thích OpenAI khác (Groq, DeepSeek, LM Studio, Ollama…)</option>
+      </select>
+      <div id="aiBaseRow" hidden><label class="f" for="aiBase">Địa chỉ API (base URL)</label><input id="aiBase" type="text" placeholder="https://api.groq.com/openai/v1"></div>
+      <label class="f" for="aiModel">Mô hình</label>
+      <input id="aiModel" type="text" list="aiModels" autocomplete="off"><datalist id="aiModels"></datalist>
+      <label class="f" for="aiKey">Khoá API</label>
+      <input id="aiKey" type="password" autocomplete="off" placeholder="Dán khoá API vào đây">
+      <label class="opt"><input id="aiRemember" type="checkbox"> Nhớ khoá trên thiết bị này (lưu trong trình duyệt, xoá được trong mục Dữ liệu)</label>
+      <p class="opt" style="display:block" id="aiKeyHelp"></p>
+      <button class="btn primary" id="aiOnlineGo">Viết biên bản trực tuyến</button>
+    </section>
+
+    <section data-ai="chat" hidden>
+      <p>Mở trang chat AI với <b>prompt soạn sẵn</b> (yêu cầu viết biên bản + toàn bộ transcript). Bạn dùng tài khoản của mình, không cần khoá API.</p>
+      <p style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn primary" data-chat="chatgpt">Mở ChatGPT</button>
+        <button class="btn" data-chat="claude">Mở Claude</button>
+        <button class="btn" data-chat="gemini">Mở Gemini</button>
+        <button class="btn" id="copyPrompt">Chỉ sao chép prompt</button>
+      </p>
+      <label class="opt"><input id="chatTemp" type="checkbox" checked> ChatGPT: dùng trò chuyện tạm thời (không lưu vào lịch sử ChatGPT)</label>
+      <p class="opt" style="display:block" id="chatInfo"></p>
+      <label class="f" for="aiPaste">Dán biên bản AI trả về vào đây để lưu cùng phiên họp (tuỳ chọn)</label>
+      <textarea id="aiPaste" rows="6" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit;font-size:15px"></textarea>
+      <p><button class="btn" id="aiPasteSave">Lưu vào phiên này</button></p>
+    </section>
   </div>
 </dialog>
 

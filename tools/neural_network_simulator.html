@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mô phỏng Từng Bước Mạng Nơ-ron & ReLU</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom scrollbar for clean UI */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .pulse-ring {
+      animation: pulseRing 1.8s infinite;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); opacity: 0.9; }
+      70% { transform: scale(1.08); opacity: 0.2; }
+      100% { transform: scale(0.95); opacity: 0.9; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white border-b border-slate-800 px-4 sm:px-6 py-3.5 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-orange-500 flex items-center justify-center font-mono-code font-bold text-white shadow">
+          NN
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight">Neural Network &amp; ReLU Interactive Simulator</h1>
+          <p class="text-xs text-slate-400">Mô phỏng dòng chảy dữ liệu, cổng kích hoạt ReLU &amp; lan truyền ngược từng bước</p>
+        </div>
+      </div>
+
+      <!-- Step Navigation Controls -->
+      <div class="flex items-center gap-2 bg-slate-800/90 p-1.5 rounded-xl border border-slate-700">
+        <button id="btnReset" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition flex items-center gap-1" title="Khởi tạo lại từ đầu">
+          <span>↺</span> <span class="hidden sm:inline">Reset</span>
+        </button>
+        <button id="btnPrev" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-slate-700 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition flex items-center gap-1">
+          <span>←</span> Previous
+        </button>
+        <div class="px-3 py-1 rounded-lg bg-slate-950 border border-slate-700 text-center min-w-[115px]">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 block">Bước hiện tại</span>
+          <span id="stepCounterLabel" class="font-mono-code text-xs sm:text-sm font-bold text-orange-400">0 / 0</span>
+        </div>
+        <button id="btnNext" class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white transition flex items-center gap-1 shadow">
+          Next <span>→</span>
+        </button>
+        <button id="btnFastForward" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-600 hover:bg-orange-500 text-white transition flex items-center gap-1" title="Chạy nhanh 50 vòng huấn luyện">
+          <span>⚡</span> <span class="hidden md:inline">+50 Vòng</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Notification Toast (No alert() allowed) -->
+  <div id="toastBox" class="fixed bottom-4 right-4 z-50 hidden max-w-sm bg-slate-900 text-white text-sm px-4 py-3 rounded-xl shadow-lg border border-slate-700"></div>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- LEFT PANEL: Dataset & Architecture Configuration (4 cols) -->
+    <section class="lg:col-span-4 flex flex-col gap-5">
+
+      <!-- Card 1: Dataset Input / Import -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-blue-600"></span> 1. Dữ liệu Đầu vào (Dataset)
+          </h2>
+          <div class="flex items-center gap-1.5">
+            <label for="csvFileInput" class="cursor-pointer text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition">
+              + Import CSV
+            </label>
+            <input type="file" id="csvFileInput" accept=".csv,.txt" class="hidden" />
+            <button id="btnLoadHousePreset" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+              Mẫu Giá Nhà
+            </button>
+          </div>
+        </div>
+
+        <p class="text-xs text-slate-500 mb-2">
+          Nhập dữ liệu dạng CSV: <code class="font-mono-code bg-slate-100 px-1 rounded">x1, x2, ..., y</code> (cột cuối là giá trị mục tiêu <code class="font-mono-code">y</code>). Dữ liệu sẽ tự động chuẩn hóa Min-Max về <code class="font-mono-code">[0, 1]</code> trước khi vào mạng.
+        </p>
+
+        <textarea id="datasetTextarea" rows="5" class="w-full font-mono-code text-xs p-3 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition" spellcheck="false">DienTich,SoPhong,KhoangCach,GiaThucTe
+100,3,2,6.5
+60,2,8,2.8
+150,4,1,11.0</textarea>
+
+        <div class="mt-2.5 flex items-center justify-between text-xs text-slate-600">
+          <span id="datasetSummaryBadge" class="font-medium text-slate-700">3 mẫu • 3 biến đầu vào</span>
+          <label class="flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" id="chkNormalize" checked class="rounded text-blue-600 focus:ring-blue-500" />
+            <span>Chuẩn hóa Min-Max [0, 1]</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Card 2: Network Architecture Config -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2 mb-3">
+          <span class="w-2 h-2 rounded-full bg-orange-500"></span> 2. Cấu trúc Mạng Nơ-ron
+        </h2>
+
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Số tầng ẩn (Hidden Layers)</label>
+            <select id="numHiddenLayers" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="1" selected>1 Tầng ẩn</option>
+              <option value="2">2 Tầng ẩn</option>
+              <option value="3">3 Tầng ẩn</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Tốc độ học (η - Learning Rate)</label>
+            <input type="number" id="learningRate" value="0.15" step="0.01" min="0.001" max="2" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-mono-code font-semibold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none" />
+          </div>
+        </div>
+
+        <!-- Dynamic Neurons per Hidden Layer -->
+        <div id="hiddenNeuronsContainer" class="space-y-2.5 mb-4"></div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Số vòng lặp (Epochs)</label>
+            <input type="number" id="maxEpochs" value="25" min="1" max="500" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm font-mono-code font-semibold text-slate-800 outline-none" />
+          </div>
+          <div class="flex items-end">
+            <button id="btnBuildSim" class="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs sm:text-sm transition shadow-sm">
+              Khởi tạo Mô phỏng
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 3: Normalized Data Preview Table -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex-1 flex flex-col">
+        <h2 class="text-sm font-bold uppercase tracking-wider text-slate-700 mb-2">
+          3. Bảng Dữ liệu Nạp vào Mạng
+        </h2>
+        <div class="overflow-x-auto flex-1">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr id="dataTableHead" class="bg-slate-100 text-slate-700 border-b border-slate-200"></tr>
+            </thead>
+            <tbody id="dataTableBody" class="divide-y divide-slate-100 font-mono-code"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: Interactive Network Visualizer & Math Inspector (8 cols) -->
+    <section class="lg:col-span-8 flex flex-col gap-5">
+
+      <!-- Current Step Banner -->
+      <div id="stepBanner" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="phaseBadge" class="px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-blue-100 text-blue-800">
+              KHỞI TẠO
+            </span>
+            <span id="epochSampleBadge" class="font-mono-code text-xs font-semibold text-slate-500">
+              Vòng 0 • Mẫu #1
+            </span>
+          </div>
+          <h2 id="stepTitle" class="text-lg sm:text-xl font-bold text-slate-900">
+            Khởi tạo trọng số ngẫu nhiên cho mạng nơ-ron
+          </h2>
+          <p id="stepSubtitle" class="text-sm text-slate-600">
+            Nhấn <b>Next →</b> để bắt đầu đưa từng mẫu dữ liệu đi qua các nơ-ron tầng ẩn và kiểm tra điều kiện ReLU.
+          </p>
+        </div>
+        <div class="flex sm:flex-col items-end justify-between sm:justify-center bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 shrink-0">
+          <span class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">Tổng sai số MSE</span>
+          <span id="mseDisplay" class="font-mono-code text-lg font-bold text-orange-600">--</span>
+        </div>
+      </div>
+
+      <!-- Interactive SVG Neural Network Canvas -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2 px-1">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-600">Sơ đồ Luồng Dữ liệu &amp; Trọng số Trực quan</span>
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> ReLU Mở (z &gt; 0)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span> ReLU Khóa (z ≤ 0 → 0)</span>
+            <span class="flex items-center gap-1.5"><span class="w-4 h-0.5 bg-blue-600 inline-block"></span> Trọng số dương (+)</span>
+            <span class="flex items-center gap-1.5"><span class="w-4 h-0.5 bg-orange-500 inline-block"></span> Trọng số âm (−)</span>
+          </div>
+        </div>
+        <div class="w-full overflow-x-auto bg-slate-950 rounded-xl border border-slate-800 relative">
+          <svg id="networkSvg" class="w-full h-[360px] sm:h-[400px] block select-none"></svg>
+        </div>
+      </div>
+
+      <!-- Detailed Math & ReLU Inspection Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+
+        <!-- Left Math Box: Step-by-Step Formula & ReLU Condition -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center justify-between">
+            <span>Chi tiết Phép tính &amp; Điều kiện ReLU</span>
+            <span class="font-mono-code text-xs font-normal text-slate-400">ReLU(z) = max(0, z)</span>
+          </h3>
+          <div id="mathInspectorContent" class="space-y-3 text-xs sm:text-sm flex-1 overflow-y-auto max-h-[320px] pr-1">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Right Box: Predictions vs Actual & Weight History -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 flex flex-col">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center justify-between">
+            <span>Kết quả Dự đoán (Output ŷ vs Thực tế y)</span>
+            <span id="epochBadgeSmall" class="font-mono-code text-xs text-blue-600 font-semibold">Vòng 0</span>
+          </h3>
+          <div class="overflow-x-auto mb-3">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <th class="py-2 px-2.5">Mẫu</th>
+                  <th class="py-2 px-2.5">Thực tế (y)</th>
+                  <th class="py-2 px-2.5">Dự đoán (ŷ)</th>
+                  <th class="py-2 px-2.5">Độ lệch (e)</th>
+                  <th class="py-2 px-2.5">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody id="predictionTableBody" class="divide-y divide-slate-100 font-mono-code"></tbody>
+            </table>
+          </div>
+
+          <div class="mt-auto pt-3 border-t border-slate-100">
+            <p class="text-xs font-semibold text-slate-600 mb-1.5">Diễn biến Sai số (MSE) qua các vòng lặp:</p>
+            <div id="mseHistoryBar" class="flex items-end gap-1 h-14 bg-slate-50 rounded-lg p-2 border border-slate-200 overflow-hidden">
+              <span class="text-xs text-slate-400 m-auto">Chưa có dữ liệu lịch sử vòng lặp</span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <script>
+    /**
+     * =========================================================================
+     * NEURAL NETWORK STEP-BY-STEP SIMULATOR ENGINE
+     * =========================================================================
+     * Mô phỏng đầy đủ quá trình:
+     * 1. Parse & chuẩn hóa dữ liệu (Min-Max Scaling)
+     * 2. Khởi tạo kiến trúc mạng [n_in, h_1, ..., h_k, 1]
+     * 3. Ghi lại lịch sử từng bước nhỏ (Micro-steps) để người dùng ấn Next/Prev:
+     *    - INIT: Khởi tạo trọng số
+     *    - INPUT_LOAD: Nạp mẫu dữ liệu X_i
+     *    - LAYER_FORWARD: Tính tổng tuyến tính z và kiểm tra điều kiện ReLU tại từng tầng ẩn
+     *    - OUTPUT_FORWARD: Tính đầu ra cuối cùng y_hat và sai số e = y_hat - y
+     *    - BACKPROP_UPDATE: Lan truyền ngược tính gradient và cập nhật trọng số w, bias b
+     */
+
+    const HOUSE_PRESET_CSV = `DienTich,SoPhong,KhoangCach,GiaThucTe
+100,3,2,6.5
+60,2,8,2.8
+150,4,1,11.0`;
+
+    // Global State
+    let rawHeaders = [];
+    let rawRows = [];
+    let normalizedRows = [];
+    let featureMinMax = [];
+    let yScaleFactor = 1; // Keep y in natural scale for intuitive reading (e.g., 6.5 tỷ)
+
+    let timelineSteps = []; // Array of snapshot states for Next / Previous navigation
+    let currentStepIndex = 0;
+
+    // DOM Elements
+    const datasetTextarea = document.getElementById('datasetTextarea');
+    const csvFileInput = document.getElementById('csvFileInput');
+    const btnLoadHousePreset = document.getElementById('btnLoadHousePreset');
+    const chkNormalize = document.getElementById('chkNormalize');
+    const numHiddenLayersSelect = document.getElementById('numHiddenLayers');
+    const hiddenNeuronsContainer = document.getElementById('hiddenNeuronsContainer');
+    const learningRateInput = document.getElementById('learningRate');
+    const maxEpochsInput = document.getElementById('maxEpochs');
+    const btnBuildSim = document.getElementById('btnBuildSim');
+
+    const btnReset = document.getElementById('btnReset');
+    const btnPrev = document.getElementById('btnPrev');
+    const btnNext = document.getElementById('btnNext');
+    const btnFastForward = document.getElementById('btnFastForward');
+    const stepCounterLabel = document.getElementById('stepCounterLabel');
+
+    const phaseBadge = document.getElementById('phaseBadge');
+    const epochSampleBadge = document.getElementById('epochSampleBadge');
+    const stepTitle = document.getElementById('stepTitle');
+    const stepSubtitle = document.getElementById('stepSubtitle');
+    const mseDisplay = document.getElementById('mseDisplay');
+    const networkSvg = document.getElementById('networkSvg');
+    const mathInspectorContent = document.getElementById('mathInspectorContent');
+    const predictionTableBody = document.getElementById('predictionTableBody');
+    const mseHistoryBar = document.getElementById('mseHistoryBar');
+    const epochBadgeSmall = document.getElementById('epochBadgeSmall');
+
+    // Helper: Show non-blocking notification toast
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        box.classList.add('hidden');
+      }, 3200);
+    }
+
+    // Render dynamic neuron count inputs based on selected number of hidden layers
+    function renderHiddenLayerInputs() {
+      const count = parseInt(numHiddenLayersSelect.value, 10);
+      const existingValues = Array.from(hiddenNeuronsContainer.querySelectorAll('input')).map(inp => parseInt(inp.value, 10));
+      hiddenNeuronsContainer.innerHTML = '';
+
+      const defaultDefaults = [2, 4, 2];
+      for (let i = 0; i < count; i++) {
+        const val = existingValues[i] || defaultDefaults[i] || 3;
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200';
+        row.innerHTML = `
+          <label class="text-xs font-semibold text-slate-700">Số nơ-ron Tầng ẩn ${i + 1} (ReLU)</label>
+          <div class="flex items-center gap-1.5">
+            <input type="number" min="1" max="8" value="${val}" class="hidden-neuron-count w-16 text-center font-mono-code text-sm font-bold rounded-lg border border-slate-300 bg-white py-1 text-blue-700 outline-none focus:ring-2 focus:ring-blue-500" />
+            <span class="text-[11px] text-slate-400">nơ-ron</span>
+          </div>
+        `;
+        hiddenNeuronsContainer.appendChild(row);
+      }
+    }
+
+    // Parse CSV text into headers + numeric rows
+    function parseDataset() {
+      const text = datasetTextarea.value.trim();
+      if (!text) {
+        showToast('Vui lòng nhập dữ liệu CSV!');
+        return false;
+      }
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (lines.length < 2) {
+        showToast('Cần ít nhất 1 dòng tiêu đề và 1 dòng dữ liệu số.');
+        return false;
+      }
+
+      const firstCells = lines[0].split(',').map(c => c.trim());
+      const hasHeader = firstCells.some(c => isNaN(parseFloat(c)));
+
+      let startIdx = 0;
+      if (hasHeader) {
+        rawHeaders = firstCells;
+        startIdx = 1;
+      } else {
+        const numCols = firstCells.length;
+        rawHeaders = [];
+        for (let c = 0; c < numCols - 1; c++) rawHeaders.push(`x${c + 1}`);
+        rawHeaders.push('y');
+      }
+
+      const parsed = [];
+      for (let i = startIdx; i < lines.length; i++) {
+        const parts = lines[i].split(',').map(v => parseFloat(v.trim()));
+        if (parts.length !== rawHeaders.length || parts.some(v => isNaN(v))) {
+          showToast(`Dòng ${i + 1} không hợp lệ hoặc thiếu cột.`);
+          return false;
+        }
+        parsed.push(parts);
+      }
+
+      if (parsed.length === 0) {
+        showToast('Không tìm thấy dòng dữ liệu hợp lệ.');
+        return false;
+      }
+
+      rawRows = parsed;
+      const numFeatures = rawHeaders.length - 1;
+
+      // Normalize features (Min-Max Scaling) if checked
+      featureMinMax = [];
+      for (let f = 0; f < numFeatures; f++) {
+        const colVals = rawRows.map(r => r[f]);
+        const min = Math.min(...colVals);
+        const max = Math.max(...colVals);
+        featureMinMax.push({ min, max });
+      }
+
+      const doNorm = chkNormalize.checked;
+      normalizedRows = rawRows.map(row => {
+        const normX = [];
+        for (let f = 0; f < numFeatures; f++) {
+          const { min, max } = featureMinMax[f];
+          if (!doNorm || max === min) {
+            normX.push(row[f]);
+          } else {
+            normX.push((row[f] - min) / (max - min));
+          }
+        }
+        const targetY = row[numFeatures];
+        return { x: normX, y: targetY, rawX: row.slice(0, numFeatures) };
+      });
+
+      document.getElementById('datasetSummaryBadge').textContent =
+        `${rawRows.length} mẫu • ${numFeatures} biến đầu vào`;
+
+      renderInputDataTable();
+      return true;
+    }
+
+    // Render left-bottom preview table of normalized data
+    function renderInputDataTable() {
+      const thead = document.getElementById('dataTableHead');
+      const tbody = document.getElementById('dataTableBody');
+      const numFeatures = rawHeaders.length - 1;
+
+      let headHtml = `<th class="py-2 px-2">Mẫu</th>`;
+      for (let f = 0; f < numFeatures; f++) {
+        headHtml += `<th class="py-2 px-2">x${f + 1} (${rawHeaders[f]})</th>`;
+      }
+      headHtml += `<th class="py-2 px-2 text-orange-700">y (${rawHeaders[numFeatures]})</th>`;
+      thead.innerHTML = headHtml;
+
+      tbody.innerHTML = normalizedRows.map((item, idx) => {
+        const xCells = item.x.map((val, fIdx) =>
+          `<td class="py-1.5 px-2 text-blue-700" title="Gốc: ${item.rawX[fIdx]}">${val.toFixed(2)}</td>`
+        ).join('');
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2 font-bold text-slate-700">X${idx + 1}</td>
+            ${xCells}
+            <td class="py-1.5 px-2 font-bold text-orange-600">${item.y.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Deep clone helper for weights & biases
+    function cloneParams(weights, biases) {
+      return {
+        weights: weights.map(layer => layer.map(neuron => [...neuron])),
+        biases: biases.map(layer => [...layer])
+      };
+    }
+
+    // Evaluate all samples with current weights & biases (for prediction table & MSE)
+    function evaluateDataset(weights, biases, layerSizes) {
+      let totalSqErr = 0;
+      const results = normalizedRows.map((sample, idx) => {
+        let activations = [...sample.x];
+        for (let l = 0; l < weights.length; l++) {
+          const isOutputLayer = (l === weights.length - 1);
+          const nextAct = [];
+          for (let j = 0; j < layerSizes[l + 1]; j++) {
+            let z = biases[l][j];
+            for (let i = 0; i < layerSizes[l]; i++) {
+              z += weights[l][j][i] * activations[i];
+            }
+            const a = isOutputLayer ? z : Math.max(0, z);
+            nextAct.push(a);
+          }
+          activations = nextAct;
+        }
+        const yHat = activations[0];
+        const err = yHat - sample.y;
+        totalSqErr += err * err;
+        return {
+          sampleIndex: idx,
+          y: sample.y,
+          yHat,
+          err
+        };
+      });
+      const mse = totalSqErr / normalizedRows.length;
+      return { results, mse };
+    }
+
+    // Build deterministic seeded initial weights so users get clean, repeatable behavior
+    function initNetworkParameters(layerSizes) {
+      let seed = 42;
+      function pseudoRand() {
+        seed = (seed * 1664525 + 1013904223) % 4294967296;
+        return (seed / 4294967296) * 2 - 1; // [-1, 1]
+      }
+
+      const weights = [];
+      const biases = [];
+
+      for (let l = 0; l < layerSizes.length - 1; l++) {
+        const inSize = layerSizes[l];
+        const outSize = layerSizes[l + 1];
+        const layerW = [];
+        const layerB = [];
+        for (let j = 0; j < outSize; j++) {
+          const neuronW = [];
+          for (let i = 0; i < inSize; i++) {
+            // Positive bias towards initial activation so ReLU doesn't start dead
+            const w = parseFloat((0.4 + pseudoRand() * 0.7).toFixed(2));
+            neuronW.push(w);
+          }
+          layerW.push(neuronW);
+          layerB.push(parseFloat((0.1 + pseudoRand() * 0.3).toFixed(2)));
+        }
+        weights.push(layerW);
+        biases.push(layerB);
+      }
+      return { weights, biases };
+    }
+
+    /**
+     * Generate complete step-by-step timeline for training
+     */
+    function buildSimulationTimeline() {
+      if (!parseDataset()) return;
+
+      const inputSize = rawHeaders.length - 1;
+      const hiddenCounts = Array.from(document.querySelectorAll('.hidden-neuron-count'))
+        .map(inp => Math.max(1, Math.min(8, parseInt(inp.value, 10) || 2)));
+      const layerSizes = [inputSize, ...hiddenCounts, 1];
+
+      const lr = Math.max(0.0001, parseFloat(learningRateInput.value) || 0.15);
+      const epochs = Math.max(1, Math.min(300, parseInt(maxEpochsInput.value, 10) || 25));
+
+      let { weights, biases } = initNetworkParameters(layerSizes);
+      timelineSteps = [];
+      const mseHistory = [];
+
+      // Step 0: Initial state
+      const initEval = evaluateDataset(weights, biases, layerSizes);
+      mseHistory.push(initEval.mse);
+
+      timelineSteps.push({
+        type: 'INIT',
+        phaseLabel: 'BƯỚC KHỞI TẠO',
+        phaseColor: 'bg-slate-200 text-slate-800',
+        epoch: 0,
+        sampleIdx: 0,
+        title: `Khởi tạo mạng ${layerSizes.join(' → ')} với trọng số ban đầu`,
+        subtitle: `Tổng cộng ${countParameters(layerSizes)} tham số (trọng số + ngưỡng bias). Nhấn Next để nạp Mẫu X1.`,
+        layerSizes,
+        ...cloneParams(weights, biases),
+        activeLayer: -1,
+        layerDetails: null,
+        predictions: initEval.results,
+        mse: initEval.mse,
+        mseHistory: [...mseHistory],
+        backpropInfo: null
+      });
+
+      // Iterate epochs and samples
+      for (let ep = 1; ep <= epochs; ep++) {
+        for (let s = 0; s < normalizedRows.length; s++) {
+          const sample = normalizedRows[s];
+
+          // Record detailed forward activations per layer
+          const allActivations = [ [...sample.x] ];
+          const allZ = [ [...sample.x] ];
+          const layerMathLogs = [];
+
+          // Step A: Load Sample Input
+          const currentEvalBefore = evaluateDataset(weights, biases, layerSizes);
+          timelineSteps.push({
+            type: 'INPUT_LOAD',
+            phaseLabel: '1. NẠP DỮ LIỆU ĐẦU VÀO',
+            phaseColor: 'bg-blue-100 text-blue-800',
+            epoch: ep,
+            sampleIdx: s,
+            title: `Vòng ${ep}: Nạp dữ liệu Mẫu X${s + 1} vào tầng Input`,
+            subtitle: `Dữ liệu gốc [${sample.rawX.join(', ')}] → Vector chuẩn hóa [${sample.x.map(v => v.toFixed(2)).join(', ')}], mục tiêu y = ${sample.y.toFixed(2)}.`,
+            layerSizes,
+            ...cloneParams(weights, biases),
+            activeLayer: 0,
+            allActivations: allActivations.map(a => [...a]),
+            allZ: allZ.map(z => [...z]),
+            layerMathLogs: [],
+            predictions: currentEvalBefore.results,
+            mse: currentEvalBefore.mse,
+            mseHistory: [...mseHistory],
+            backpropInfo: null
+          });
+
+          // Forward pass layer by layer
+          for (let l = 0; l < weights.length; l++) {
+            const isOutputLayer = (l === weights.length - 1);
+            const prevA = allActivations[l];
+            const currZ = [];
+            const currA = [];
+            const neuronLogs = [];
+
+            for (let j = 0; j < layerSizes[l + 1]; j++) {
+              let z = biases[l][j];
+              const terms = [];
+              for (let i = 0; i < layerSizes[l]; i++) {
+                const prod = weights[l][j][i] * prevA[i];
+                z += prod;
+                terms.push({
+                  fromIdx: i,
+                  w: weights[l][j][i],
+                  x: prevA[i],
+                  prod
+                });
+              }
+              const reluOpen = z > 0;
+              const a = isOutputLayer ? z : (reluOpen ? z : 0);
+
+              currZ.push(z);
+              currA.push(a);
+              neuronLogs.push({
+                neuronIdx: j,
+                bias: biases[l][j],
+                terms,
+                z,
+                a,
+                isOutputLayer,
+                reluOpen
+              });
+            }
+
+            allZ.push(currZ);
+            allActivations.push(currA);
+            layerMathLogs.push({
+              layerIdx: l + 1,
+              isOutputLayer,
+              neurons: neuronLogs
+            });
+
+            // Create interactive step for this layer
+            if (!isOutputLayer) {
+              timelineSteps.push({
+                type: 'HIDDEN_FORWARD',
+                phaseLabel: `2. TẦNG ẨN ${l + 1} & LỌC ReLU`,
+                phaseColor: 'bg-emerald-100 text-emerald-800',
+                epoch: ep,
+                sampleIdx: s,
+                title: `Vòng ${ep} (Mẫu X${s + 1}): Tính tổng z & Kiểm tra điều kiện ReLU tại Tầng ẩn ${l + 1}`,
+                subtitle: `Nơ-ron nào có z > 0 sẽ mở cổng truyền tín hiệu; nơ-ron có z ≤ 0 bị ReLU khóa về 0.`,
+                layerSizes,
+                ...cloneParams(weights, biases),
+                activeLayer: l + 1,
+                allActivations: allActivations.map(a => [...a]),
+                allZ: allZ.map(z => [...z]),
+                layerMathLogs: JSON.parse(JSON.stringify(layerMathLogs)),
+                predictions: currentEvalBefore.results,
+                mse: currentEvalBefore.mse,
+                mseHistory: [...mseHistory],
+                backpropInfo: null
+              });
+            } else {
+              const yHat = currA[0];
+              const err = yHat - sample.y;
+              timelineSteps.push({
+                type: 'OUTPUT_FORWARD',
+                phaseLabel: '3. TÍNH OUTPUT & SAI SỐ',
+                phaseColor: 'bg-orange-100 text-orange-800',
+                epoch: ep,
+                sampleIdx: s,
+                title: `Vòng ${ep} (Mẫu X${s + 1}): Xuất dự đoán ŷ = ${yHat.toFixed(3)} vs Thực tế y = ${sample.y.toFixed(2)}`,
+                subtitle: `Độ lệch e = ŷ − y = ${err >= 0 ? '+' : ''}${err.toFixed(3)}. Chuẩn bị lan truyền ngược để sửa trọng số.`,
+                layerSizes,
+                ...cloneParams(weights, biases),
+                activeLayer: l + 1,
+                allActivations: allActivations.map(a => [...a]),
+                allZ: allZ.map(z => [...z]),
+                layerMathLogs: JSON.parse(JSON.stringify(layerMathLogs)),
+                predictions: currentEvalBefore.results,
+                mse: currentEvalBefore.mse,
+                mseHistory: [...mseHistory],
+                backpropInfo: { yHat, target: sample.y, error: err }
+              });
+            }
+          }
+
+          // Backward Pass (Backpropagation)
+          const oldParams = cloneParams(weights, biases);
+          const deltas = new Array(weights.length);
+          const yHat = allActivations[allActivations.length - 1][0];
+          const err = yHat - sample.y;
+
+          // Output layer delta (linear activation derivative = 1)
+          deltas[weights.length - 1] = [err];
+
+          // Hidden layers delta
+          for (let l = weights.length - 2; l >= 0; l--) {
+            const currDelta = [];
+            for (let i = 0; i < layerSizes[l + 1]; i++) {
+              const zVal = allZ[l + 1][i];
+              // ReLU derivative: 1 if z > 0 else 0
+              if (zVal <= 0) {
+                currDelta.push(0);
+              } else {
+                let sumGrad = 0;
+                for (let j = 0; j < layerSizes[l + 2]; j++) {
+                  sumGrad += weights[l + 1][j][i] * deltas[l + 1][j];
+                }
+                currDelta.push(sumGrad);
+              }
+            }
+            deltas[l] = currDelta;
+          }
+
+          // Update weights & biases and log significant changes
+          const weightUpdatesLog = [];
+          for (let l = 0; l < weights.length; l++) {
+            const prevA = allActivations[l];
+            for (let j = 0; j < layerSizes[l + 1]; j++) {
+              const d = deltas[l][j];
+              const oldB = biases[l][j];
+              const gradB = d;
+              // Clip gradient slightly for educational stability
+              const clippedGradB = Math.max(-3, Math.min(3, gradB));
+              biases[l][j] = oldB - lr * clippedGradB;
+
+              for (let i = 0; i < layerSizes[l]; i++) {
+                const oldW = weights[l][j][i];
+                const gradW = d * prevA[i];
+                const clippedGradW = Math.max(-3, Math.min(3, gradW));
+                const newW = oldW - lr * clippedGradW;
+                weights[l][j][i] = newW;
+
+                weightUpdatesLog.push({
+                  layer: l + 1,
+                  from: i + 1,
+                  to: j + 1,
+                  isOutput: l === weights.length - 1,
+                  oldW,
+                  newW,
+                  deltaW: newW - oldW,
+                  reluBlocked: (l < weights.length - 1 && allZ[l + 1][j] <= 0)
+                });
+              }
+            }
+          }
+
+          const afterEval = evaluateDataset(weights, biases, layerSizes);
+          if (s === normalizedRows.length - 1) {
+            mseHistory.push(afterEval.mse);
+          }
+
+          timelineSteps.push({
+            type: 'BACKPROP_UPDATE',
+            phaseLabel: '4. LAN TRUYỀN NGƯỢC (CẬP NHẬT W)',
+            phaseColor: 'bg-purple-100 text-purple-800',
+            epoch: ep,
+            sampleIdx: s,
+            title: `Vòng ${ep} (Mẫu X${s + 1}): Cập nhật Trọng số qua Lan truyền ngược`,
+            subtitle: `Chỉ các nơ-ron đang mở cổng ReLU (z > 0) mới được điều chỉnh trọng số; nơ-ron bị ReLU khóa giữ nguyên.`,
+            layerSizes,
+            ...cloneParams(weights, biases),
+            oldWeights: oldParams.weights,
+            activeLayer: -2, // Special indicator for backprop
+            allActivations: allActivations.map(a => [...a]),
+            allZ: allZ.map(z => [...z]),
+            layerMathLogs: JSON.parse(JSON.stringify(layerMathLogs)),
+            predictions: afterEval.results,
+            mse: afterEval.mse,
+            mseHistory: [...mseHistory],
+            backpropInfo: {
+              yHat,
+              target: sample.y,
+              error: err,
+              lr,
+              updates: weightUpdatesLog
+            }
+          });
+        }
+      }
+
+      currentStepIndex = 0;
+      renderCurrentStep();
+      showToast(`Đã tạo mô phỏng gồm ${timelineSteps.length - 1} bước tính toán!`);
+    }
+
+    function countParameters(layerSizes) {
+      let total = 0;
+      for (let l = 0; l < layerSizes.length - 1; l++) {
+        total += layerSizes[l] * layerSizes[l + 1] + layerSizes[l + 1];
+      }
+      return total;
+    }
+
+    /**
+     * Render the active step across Banner, SVG Network, Math Inspector & Prediction Table
+     */
+    function renderCurrentStep() {
+      if (!timelineSteps.length) return;
+      const step = timelineSteps[currentStepIndex];
+
+      // Update Navigation Buttons
+      stepCounterLabel.textContent = `${currentStepIndex} / ${timelineSteps.length - 1}`;
+      btnPrev.disabled = currentStepIndex <= 0;
+      btnNext.disabled = currentStepIndex >= timelineSteps.length - 1;
+
+      // Update Banner
+      phaseBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${step.phaseColor}`;
+      phaseBadge.textContent = step.phaseLabel;
+      epochSampleBadge.textContent = step.epoch === 0
+        ? 'Khởi tạo ban đầu'
+        : `Vòng lặp (Epoch) ${step.epoch} • Mẫu X${step.sampleIdx + 1}`;
+      stepTitle.textContent = step.title;
+      stepSubtitle.innerHTML = step.subtitle;
+      mseDisplay.textContent = step.mse.toFixed(4);
+      epochBadgeSmall.textContent = `Vòng ${step.epoch}`;
+
+      // Render SVG Diagram
+      renderNetworkSvg(step);
+
+      // Render Math & ReLU Inspector
+      renderMathInspector(step);
+
+      // Render Predictions Table & MSE History
+      renderPredictionsAndHistory(step);
+    }
+
+    /**
+     * Draw Interactive SVG Neural Network Graph
+     */
+    function renderNetworkSvg(step) {
+      const { layerSizes, weights, biases, allActivations, allZ, activeLayer, type } = step;
+      const svgWidth = 820;
+      const svgHeight = 380;
+      networkSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+
+      const numLayers = layerSizes.length;
+      const marginX = 95;
+      const usableW = svgWidth - marginX * 2;
+      const layerX = [];
+      for (let l = 0; l < numLayers; l++) {
+        layerX.push(marginX + (numLayers === 1 ? usableW / 2 : (l * usableW) / (numLayers - 1)));
+      }
+
+      // Compute node coordinates
+      const nodeCoords = [];
+      for (let l = 0; l < numLayers; l++) {
+        const count = layerSizes[l];
+        const coords = [];
+        const topPad = 56;
+        const bottomPad = 42;
+        const availH = svgHeight - topPad - bottomPad;
+        for (let j = 0; j < count; j++) {
+          const y = count === 1
+            ? topPad + availH / 2
+            : topPad + (j * availH) / (count - 1);
+          coords.push({ x: layerX[l], y });
+        }
+        nodeCoords.push(coords);
+      }
+
+      let svgContent = `
+        <defs>
+          <marker id="arrowBlue" markerWidth="6" markerHeight="6" refX="16" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#3b82f6" />
+          </marker>
+          <marker id="arrowOrange" markerWidth="6" markerHeight="6" refX="16" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="#f97316" />
+          </marker>
+        </defs>
+      `;
+
+      // Column Headers
+      for (let l = 0; l < numLayers; l++) {
+        let label = '';
+        if (l === 0) label = `INPUT (${layerSizes[l]})`;
+        else if (l === numLayers - 1) label = `OUTPUT (ŷ)`;
+        else label = `TẦNG ẨN ${l} (ReLU)`;
+
+        const isHighlightedCol = (activeLayer === l);
+        svgContent += `
+          <text x="${layerX[l]}" y="24" text-anchor="middle"
+                fill="${isHighlightedCol ? '#fb923c' : '#94a3b8'}"
+                font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">
+            ${label}
+          </text>
+        `;
+      }
+
+      // Draw Connections (Weights)
+      for (let l = 0; l < numLayers - 1; l++) {
+        for (let j = 0; j < layerSizes[l + 1]; j++) {
+          for (let i = 0; i < layerSizes[l]; i++) {
+            const p1 = nodeCoords[l][i];
+            const p2 = nodeCoords[l + 1][j];
+            const w = weights[l][j][i];
+            const isPos = w >= 0;
+
+            // Check if source node was blocked by ReLU (for hidden layers)
+            const srcBlocked = (l > 0 && allActivations && allActivations[l] && allActivations[l][i] === 0);
+            const isActiveEdge = (activeLayer === l + 1) || (type === 'BACKPROP_UPDATE');
+
+            const strokeColor = srcBlocked
+              ? '#334155'
+              : (isPos ? '#3b82f6' : '#f97316');
+            const strokeOpacity = srcBlocked ? 0.35 : (isActiveEdge ? 0.95 : 0.55);
+            const strokeWidth = Math.min(4.2, Math.max(1.2, Math.abs(w) * 1.1));
+
+            svgContent += `
+              <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}"
+                    stroke="${strokeColor}" stroke-width="${strokeWidth}"
+                    stroke-opacity="${strokeOpacity}"
+                    ${srcBlocked ? 'stroke-dasharray="4,4"' : ''} />
+            `;
+
+            // Weight label positioned slightly offset along edge to minimize overlap
+            const t = 0.32 + ((i % 2) * 0.14);
+            const lx = p1.x + (p2.x - p1.x) * t;
+            const ly = p1.y + (p2.y - p1.y) * t - 4;
+            svgContent += `
+              <rect x="${lx - 17}" y="${ly - 9}" width="34" height="13" rx="3" fill="#0f172a" fill-opacity="0.85" />
+              <text x="${lx}" y="${ly}" text-anchor="middle"
+                    fill="${isPos ? '#93c5fd' : '#fdba74'}"
+                    font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="600">
+                ${w >= 0 ? '+' : ''}${w.toFixed(2)}
+              </text>
+            `;
+          }
+        }
+      }
+
+      // Draw Nodes (Neurons)
+      for (let l = 0; l < numLayers; l++) {
+        const isInput = l === 0;
+        const isOutput = l === numLayers - 1;
+
+        for (let j = 0; j < layerSizes[l]; j++) {
+          const { x, y } = nodeCoords[l][j];
+          const hasAct = allActivations && allActivations[l] && allActivations[l][j] !== undefined;
+          const actVal = hasAct ? allActivations[l][j] : null;
+          const zVal = (allZ && allZ[l] && allZ[l][j] !== undefined) ? allZ[l][j] : null;
+
+          let fill = '#1e293b';
+          let stroke = '#64748b';
+          let statusTag = '';
+
+          if (isInput) {
+            fill = '#1e3a8a';
+            stroke = '#60a5fa';
+          } else if (isOutput) {
+            fill = '#7c2d12';
+            stroke = '#fb923c';
+          } else if (hasAct) {
+            if (actVal > 0) {
+              fill = '#065f46';
+              stroke = '#34d399';
+              statusTag = 'MỞ';
+            } else {
+              fill = '#881337';
+              stroke = '#fb7185';
+              statusTag = 'KHÓA';
+            }
+          }
+
+          const isCurrentFocus = (activeLayer === l);
+          if (isCurrentFocus) {
+            svgContent += `
+              <circle cx="${x}" cy="${y}" r="28" fill="none" stroke="#fbbf24" stroke-width="2" class="pulse-ring" />
+            `;
+          }
+
+          svgContent += `
+            <circle cx="${x}" cy="${y}" r="22" fill="${fill}" stroke="${stroke}" stroke-width="2.5" />
+          `;
+
+          // Node Primary Value
+          const displayVal = hasAct
+            ? actVal.toFixed(2)
+            : (isInput ? `x${j + 1}` : (isOutput ? 'ŷ' : `h${j + 1}`));
+
+          svgContent += `
+            <text x="${x}" y="${y + 4}" text-anchor="middle" fill="#ffffff"
+                  font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">
+              ${displayVal}
+            </text>
+          `;
+
+          // Sub-label under node (Bias, z-value, or Feature Name)
+          if (isInput) {
+            const fname = rawHeaders[j] || `x${j + 1}`;
+            svgContent += `
+              <text x="${x}" y="${y + 35}" text-anchor="middle" fill="#cbd5e1"
+                    font-family="Inter, sans-serif" font-size="10.5" font-weight="600">
+                ${fname}
+              </text>
+            `;
+          } else {
+            const bVal = biases[l - 1][j];
+            const subText = zVal !== null
+              ? `z=${zVal.toFixed(2)} ${statusTag ? `[${statusTag}]` : ''}`
+              : `b=${bVal >= 0 ? '+' : ''}${bVal.toFixed(2)}`;
+            const subColor = statusTag === 'KHÓA'
+              ? '#fda4af'
+              : (statusTag === 'MỞ' ? '#6ee7b7' : '#94a3b8');
+
+            svgContent += `
+              <text x="${x}" y="${y + 35}" text-anchor="middle" fill="${subColor}"
+                    font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">
+                ${subText}
+              </text>
+            `;
+          }
+        }
+      }
+
+      networkSvg.innerHTML = svgContent;
+    }
+
+    /**
+     * Render detailed formulas, ReLU conditions, and weight deltas
+     */
+    function renderMathInspector(step) {
+      if (step.type === 'INIT') {
+        mathInspectorContent.innerHTML = `
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <p class="font-semibold text-slate-800">Cơ chế hoạt động của mỗi Nơ-ron ẩn:</p>
+            <p class="font-mono-code text-xs bg-white p-2.5 rounded-lg border border-slate-200 text-slate-800">
+              1. Tổng tuyến tính: z = Σ (wᵢ · xᵢ) + b<br/>
+              2. Cổng kích hoạt: h = ReLU(z) = max(0, z)
+            </p>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              • Nếu <b>z &gt; 0</b>: Cổng ReLU <b>MỞ</b>, cho phép tín hiệu đi tiếp và cho phép Lan truyền ngược sửa trọng số.<br/>
+              • Nếu <b>z ≤ 0</b>: Cổng ReLU <b>KHÓA (= 0)</b>, triệt tiêu đặc trưng không phù hợp với mẫu nhà này.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      if (step.type === 'INPUT_LOAD') {
+        const sample = normalizedRows[step.sampleIdx];
+        const rowsHtml = sample.x.map((val, idx) => `
+          <div class="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-blue-50/70 border border-blue-100 font-mono-code text-xs">
+            <span class="font-semibold text-slate-700">x${idx + 1} (${rawHeaders[idx]})</span>
+            <span>Gốc: <b>${sample.rawX[idx]}</b> → Chuẩn hóa: <b class="text-blue-700">${val.toFixed(3)}</b></span>
+          </div>
+        `).join('');
+
+        mathInspectorContent.innerHTML = `
+          <div class="space-y-2">
+            <p class="text-xs font-semibold text-slate-700">Vector đầu vào Mẫu X${step.sampleIdx + 1} được nạp vào tầng Input:</p>
+            ${rowsHtml}
+            <div class="p-2.5 rounded-lg bg-orange-50 border border-orange-200 font-mono-code text-xs flex justify-between">
+              <span class="font-semibold text-orange-900">Giá trị mục tiêu thực tế (y):</span>
+              <span class="font-bold text-orange-700">${sample.y.toFixed(2)}</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (step.type === 'HIDDEN_FORWARD' || step.type === 'OUTPUT_FORWARD') {
+        const latestLayerLog = step.layerMathLogs[step.layerMathLogs.length - 1];
+        const cardsHtml = latestLayerLog.neurons.map(n => {
+          const sumExpr = n.terms.map(t => `(${t.w.toFixed(2)} × ${t.x.toFixed(2)})`).join(' + ');
+          const biasExpr = `${n.bias >= 0 ? '+' : '−'} ${Math.abs(n.bias).toFixed(2)}`;
+
+          if (n.isOutputLayer) {
+            const err = step.backpropInfo.error;
+            return `
+              <div class="p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="font-bold text-orange-900 text-xs">Nơ-ron Đầu ra (Output ŷ)</span>
+                  <span class="font-mono-code text-xs font-bold px-2 py-0.5 rounded bg-orange-600 text-white">ŷ = ${n.a.toFixed(3)}</span>
+                </div>
+                <p class="font-mono-code text-[11px] text-slate-700 break-words">
+                  ŷ = ${sumExpr} ${biasExpr} = <b>${n.a.toFixed(3)}</b>
+                </p>
+                <p class="font-mono-code text-xs text-slate-800 pt-1 border-t border-orange-200/70">
+                  Sai số e = ŷ − y = ${n.a.toFixed(3)} − ${step.backpropInfo.target.toFixed(2)} =
+                  <b class="${Math.abs(err) < 0.2 ? 'text-emerald-700' : 'text-rose-600'}">${err >= 0 ? '+' : ''}${err.toFixed(3)}</b>
+                </p>
+              </div>
+            `;
+          }
+
+          const badgeClass = n.reluOpen
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+            : 'bg-rose-100 text-rose-800 border-rose-300';
+          const statusText = n.reluOpen
+            ? `z = ${n.z.toFixed(3)} > 0 → ReLU MỞ (h = ${n.a.toFixed(3)})`
+            : `z = ${n.z.toFixed(3)} ≤ 0 → ReLU KHÓA (h = 0.000)`;
+
+          return `
+            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="font-bold text-slate-800 text-xs">Tầng ẩn ${latestLayerLog.layerIdx} • Nơ-ron h${n.neuronIdx + 1}</span>
+                <span class="font-mono-code text-[11px] font-bold px-2 py-0.5 rounded border ${badgeClass}">
+                  ${statusText}
+                </span>
+              </div>
+              <p class="font-mono-code text-[11px] text-slate-600 break-words">
+                z = ${sumExpr} ${biasExpr} = <b>${n.z.toFixed(3)}</b>
+              </p>
+            </div>
+          `;
+        }).join('');
+
+        mathInspectorContent.innerHTML = cardsHtml;
+        return;
+      }
+
+      if (step.type === 'BACKPROP_UPDATE') {
+        const bp = step.backpropInfo;
+        const updatesHtml = bp.updates.slice(0, 12).map(u => {
+          const targetLabel = u.isOutput ? 'Output ŷ' : `Tầng ${u.layer} (h${u.to})`;
+          if (u.reluBlocked) {
+            return `
+              <div class="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-rose-50/70 border border-rose-100 font-mono-code text-[11px]">
+                <span class="text-slate-700">w[${targetLabel} ← nút ${u.from}]</span>
+                <span class="text-rose-700 font-semibold">ReLU khóa → Giữ nguyên (${u.oldW.toFixed(2)})</span>
+              </div>
+            `;
+          }
+          return `
+            <div class="flex items-center justify-between py-1.5 px-2.5 rounded-lg bg-purple-50/70 border border-purple-100 font-mono-code text-[11px]">
+              <span class="text-slate-700">w[${targetLabel} ← nút ${u.from}]</span>
+              <span>
+                ${u.oldW.toFixed(2)} → <b class="text-purple-800">${u.newW.toFixed(2)}</b>
+                <span class="text-slate-500">(${u.deltaW >= 0 ? '+' : ''}${u.deltaW.toFixed(3)})</span>
+              </span>
+            </div>
+          `;
+        }).join('');
+
+        mathInspectorContent.innerHTML = `
+          <div class="space-y-2">
+            <div class="p-2.5 rounded-xl bg-purple-950 text-purple-100 font-mono-code text-xs">
+              Sai số e = ${bp.error >= 0 ? '+' : ''}${bp.error.toFixed(3)} | Tốc độ học η = ${bp.lr}
+            </div>
+            <div class="space-y-1.5">
+              ${updatesHtml}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    /**
+     * Render Predictions Table & Mini MSE Bar Chart
+     */
+    function renderPredictionsAndHistory(step) {
+      predictionTableBody.innerHTML = step.predictions.map(p => {
+        const isCurrent = (step.epoch > 0 && p.sampleIndex === step.sampleIdx);
+        const absErr = Math.abs(p.err);
+        let statusHtml = '';
+        if (absErr < 0.25) {
+          statusHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Rất sát</span>`;
+        } else if (absErr < 1.0) {
+          statusHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Đang hội tụ</span>`;
+        } else {
+          statusHtml = `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Lệch cao</span>`;
+        }
+
+        return `
+          <tr class="${isCurrent ? 'bg-blue-50/90 font-semibold' : 'hover:bg-slate-50'}">
+            <td class="py-2 px-2.5 text-slate-800">X${p.sampleIndex + 1}</td>
+            <td class="py-2 px-2.5 text-slate-700">${p.y.toFixed(2)}</td>
+            <td class="py-2 px-2.5 font-bold text-blue-700">${p.yHat.toFixed(2)}</td>
+            <td class="py-2 px-2.5 ${p.err >= 0 ? 'text-orange-600' : 'text-rose-600'}">${p.err >= 0 ? '+' : ''}${p.err.toFixed(2)}</td>
+            <td class="py-2 px-2.5">${statusHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Mini MSE History Chart
+      const hist = step.mseHistory || [];
+      if (hist.length > 0) {
+        const maxMse = Math.max(...hist, 0.01);
+        const recent = hist.slice(-30);
+        mseHistoryBar.innerHTML = recent.map((val, i) => {
+          const pct = Math.max(8, Math.round((val / maxMse) * 100));
+          const isLast = i === recent.length - 1;
+          return `
+            <div title="Vòng ${hist.length - recent.length + i}: MSE = ${val.toFixed(4)}"
+                 style="height: ${pct}%"
+                 class="flex-1 rounded-t ${isLast ? 'bg-orange-500' : 'bg-blue-400/80'} transition-all">
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    // Event Listeners
+    numHiddenLayersSelect.addEventListener('change', () => {
+      renderHiddenLayerInputs();
+      buildSimulationTimeline();
+    });
+
+    btnBuildSim.addEventListener('click', buildSimulationTimeline);
+
+    btnLoadHousePreset.addEventListener('click', () => {
+      datasetTextarea.value = HOUSE_PRESET_CSV;
+      chkNormalize.checked = true;
+      buildSimulationTimeline();
+      showToast('Đã nạp dữ liệu mẫu Giá nhà (3 input).');
+    });
+
+    csvFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        datasetTextarea.value = evt.target.result;
+        buildSimulationTimeline();
+        showToast(`Đã import tệp "${file.name}".`);
+      };
+      reader.readAsText(file);
+    });
+
+    btnNext.addEventListener('click', () => {
+      if (currentStepIndex < timelineSteps.length - 1) {
+        currentStepIndex++;
+        renderCurrentStep();
+      }
+    });
+
+    btnPrev.addEventListener('click', () => {
+      if (currentStepIndex > 0) {
+        currentStepIndex--;
+        renderCurrentStep();
+      }
+    });
+
+    btnReset.addEventListener('click', () => {
+      currentStepIndex = 0;
+      renderCurrentStep();
+    });
+
+    btnFastForward.addEventListener('click', () => {
+      // Increase max epochs if needed and jump forward 50 epochs worth of steps
+      const currentEpochs = parseInt(maxEpochsInput.value, 10) || 25;
+      if (currentStepIndex >= timelineSteps.length - 5) {
+        maxEpochsInput.value = Math.min(300, currentEpochs + 50);
+        const prevIdx = currentStepIndex;
+        buildSimulationTimeline();
+        currentStepIndex = Math.min(timelineSteps.length - 1, prevIdx + normalizedRows.length * 4 * 50);
+      } else {
+        currentStepIndex = timelineSteps.length - 1;
+      }
+      renderCurrentStep();
+      showToast('Đã tua nhanh đến vòng huấn luyện cuối!');
+    });
+
+    // Keyboard arrow shortcuts (Left / Right) when not typing in inputs
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowRight') {
+        btnNext.click();
+      } else if (e.key === 'ArrowLeft') {
+        btnPrev.click();
+      }
+    });
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', () => {
+      renderHiddenLayerInputs();
+      buildSimulationTimeline();
+    });
+  </script>
+</body>
+</html>
